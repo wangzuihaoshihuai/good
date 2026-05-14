@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>飞翔的小鸟 - Flappy Bird</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+        }
+
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            background: #70c5ce;
+            border: 4px solid #333;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        #bird {
+            position: absolute;
+            width: 40px;
+            height: 30px;
+            background: #f1c40f;
+            border-radius: 50% 50% 50% 20%;
+            left: 50px;
+            top: 250px;
+            z-index: 10;
+            transition: transform 0.1s;
+        }
+
+        /* 小鸟眼睛和嘴巴 */
+        #bird::before {
+            content: '';
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: white;
+            border-radius: 50%;
+            top: 5px;
+            right: 10px;
+        }
+
+        #bird::after {
+            content: '';
+            position: absolute;
+            width: 12px;
+            height: 8px;
+            background: #e67e22;
+            border-radius: 0 50% 50% 0;
+            top: 15px;
+            right: -5px;
+        }
+
+        .pipe {
+            position: absolute;
+            width: 60px;
+            background: #2ecc71;
+            border: 3px solid #27ae60;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            font-size: 40px;
+            color: white;
+            font-weight: bold;
+            text-shadow: 2px 2px 0 #000;
+            z-index: 20;
+        }
+
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            z-index: 30;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 20px;
+            border-radius: 15px;
+            width: 80%;
+        }
+
+        h2 { margin-bottom: 10px; }
+        p { font-size: 1.1rem; }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="score">0</div>
+        <div id="bird"></div>
+        <div id="message">
+            <h2>飞翔的小鸟</h2>
+            <p>点击屏幕或按空格键飞行</p>
+            <p style="margin-top: 10px; font-size: 0.9rem;">不要碰到柱子！</p>
+            <button id="start-btn" style="margin-top: 15px; padding: 10px 20px; font-size: 1rem; cursor: pointer; border-radius: 5px; border: none; background: #e67e22; color: white; font-weight: bold;">开始游戏</button>
+        </div>
+    </div>
+
+    <script>
+        const container = document.getElementById('game-container');
+        const bird = document.getElementById('bird');
+        const scoreElement = document.getElementById('score');
+        const message = document.getElementById('message');
+        const startBtn = document.getElementById('start-btn');
+
+        // 游戏状态
+        let gameRunning = false;
+        let score = 0;
+        let birdY = 250;
+        let velocity = 0;
+        let gravity = 0.25;
+        let jump = -6;
+        let pipes = [];
+        let animationId;
+
+        // 初始化/重置游戏
+        function resetGame() {
+            score = 0;
+            birdY = 250;
+            velocity = 0;
+            scoreElement.textContent = '0';
+            bird.style.top = birdY + 'px';
+            bird.style.transform = 'rotate(0deg)';
+            
+            // 清除旧柱子
+            pipes.forEach(p => {
+                if (p.topPipe) p.topPipe.remove();
+                if (p.bottomPipe) p.bottomPipe.remove();
+            });
+            pipes = [];
+            
+            message.classList.add('hidden');
+            gameRunning = true;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 飞行控制
+        function flap() {
+            if (!gameRunning) return;
+            velocity = jump;
+        }
+
+        // 创建柱子
+        function createPipe() {
+            const gap = 150; // 缺口大小
+            const minPipeHeight = 50;
+            const maxPipeHeight = 400;
+            const height = Math.floor(Math.random() * (maxPipeHeight - minPipeHeight)) + minPipeHeight;
+
+            const topPipe = document.createElement('div');
+            topPipe.className = 'pipe';
+            topPipe.style.height = height + 'px';
+            topPipe.style.top = '0';
+            topPipe.style.left = '400px';
+
+            const bottomPipe = document.createElement('div');
+            bottomPipe.className = 'pipe';
+            bottomPipe.style.height = (600 - height - gap) + 'px';
+            bottomPipe.style.bottom = '0';
+            bottomPipe.style.left = '400px';
+
+            container.appendChild(topPipe);
+            container.appendChild(bottomPipe);
+
+            pipes.push({
+                x: 400,
+                width: 60,
+                topHeight: height,
+                gap: gap,
+                topPipe: topPipe,
+                bottomPipe: bottomPipe,
+                passed: false
+            });
+        }
+
+        // 游戏主循环
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // 更新小鸟位置
+            velocity += gravity;
+            birdY += velocity;
+            bird.style.top = birdY + 'px';
+            
+            // 旋转效果
+            const rotation = Math.min(Math.max(velocity * 4, -25), 90);
+            bird.style.transform = `rotate(${rotation}deg)`;
+
+            // 边界检查
+            if (birdY < 0 || birdY > 570) {
+                gameOver();
+            }
+
+            // 更新柱子
+            if (pipes.length === 0 || pipes[pipes.length - 1].x < 220) {
+                createPipe();
+            }
+
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                const p = pipes[i];
+                p.x -= 2.5; // 移动速度
+                p.topPipe.style.left = p.x + 'px';
+                p.bottomPipe.style.left = p.x + 'px';
+
+                // 碰撞检测
+                const birdRect = bird.getBoundingClientRect();
+                const topRect = p.topPipe.getBoundingClientRect();
+                const bottomRect = p.bottomPipe.getBoundingClientRect();
+
+                if (
+                    birdRect.right > topRect.left &&
+                    birdRect.left < topRect.right &&
+                    (birdRect.top < topRect.bottom || birdRect.bottom > bottomRect.top)
+                ) {
+                    gameOver();
+                }
+
+                // 计分
+                if (!p.passed && p.x + p.width < 50) {
+                    score++;
+                    scoreElement.textContent = score;
+                    p.passed = true;
+                }
+
+                // 移除屏幕外的柱子
+                if (p.x < -60) {
+                    p.topPipe.remove();
+                    p.bottomPipe.remove();
+                    pipes.splice(i, 1);
+                }
+            }
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            message.innerHTML = `
+                <h2>游戏结束!</h2>
+                <p>得分: ${score}</p>
+                <button onclick="location.reload()" style="margin-top: 15px; padding: 10px 20px; font-size: 1rem; cursor: pointer; border-radius: 5px; border: none; background: #e67e22; color: white; font-weight: bold;">重新开始</button>
+            `;
+            message.classList.remove('hidden');
+        }
+
+        // 事件监听
+        container.addEventListener('click', (e) => {
+            if (e.target !== startBtn) flap();
+        });
+        
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                flap();
+            }
+        });
+
+        startBtn.onclick = (e) => {
+            e.stopPropagation();
+            resetGame();
+        };
+    </script>
+</body>
+</html>
